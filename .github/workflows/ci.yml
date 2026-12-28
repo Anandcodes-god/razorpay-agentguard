@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     # Make the repository root importable when tests import the backend package.
     env:
-      PYTHONPATH: ${{ github.workspace }}
+      PYTHONPATH: .
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
