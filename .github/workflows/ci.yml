@@ -13,6 +13,12 @@ jobs:
   backend-policy-tests:
     name: Backend policy tests
     runs-on: ubuntu-latest
+    # Make the repository root importable when tests import the backend package.
+    env:
+      PYTHONPATH: ${{ github.workspace }}
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,8 +31,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest
+      - name: Verify backend import path
+        run: python -c "import backend; print('backend package import: OK')"
       - name: Run deterministic policy tests
-        run: pytest -q tests/test_engine.py tests/test_rules.py
+        run: python -m pytest -q tests/test_engine.py tests/test_rules.py
 
   frontend-build:
     name: Frontend production build
