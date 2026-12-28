@@ -393,15 +393,7 @@ async def llm_reasoning_node(state: AgentGuardState) -> dict:
                     "confidence": parsed.get("confidence"),
                 })
         else:
-            # Do not expose malformed/truncated model output (for example,
-            # a lone "```json {") as if it were a valid analysis.
-            analysis = json.dumps({
-                "analysis": "AI risk analysis could not be parsed. The deterministic policy engine completed the assessment and remains authoritative.",
-                "risk_factors": [],
-                "recommendation": "REVIEW",
-                "reasoning": "The LLM provider returned an incomplete or invalid structured response.",
-                "confidence": 0,
-            })
+            analysis = result if isinstance(result, str) else str(result)
             recommendation = "REVIEW"
 
         timeline.append(_audit_entry(
