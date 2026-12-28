@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
 from backend.database import get_db
+from backend.config import settings
 from backend.models import Transaction, RiskAssessment, AuditLog, Agent, IntentContract
 from backend.schemas.transaction import TransactionCreate
 from backend.agent.nodes import (
@@ -193,7 +194,7 @@ async def assess_transaction(
     decision = final_state.get("policy_decision", "BLOCK")
     transaction.status = decision.lower()
     
-    if decision == "ALLOW":
+    if decision == "ALLOW" and not settings.demo_mode:
         from backend.services.razorpay_client import get_razorpay_service
         from datetime import datetime, timezone
         try:
