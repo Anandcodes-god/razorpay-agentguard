@@ -1,60 +1,138 @@
 # Razorpay AgentGuard 🛡️
 
 **AI Risk Manager for Autonomous Agents**
-*(Submission for Razorpay AI Buildathon 2026 - Track: AI Risk Manager)*
 
-AgentGuard is a deterministic policy engine backed by an LLM reasoning fallback, designed to sit between autonomous AI agents and the Razorpay API. It ensures that an AI agent is only making payments that match the human's original "Intent Contract" (budget, category, velocity, and time limits).
+AgentGuard is a deterministic-first policy engine that sits between autonomous AI agents and payment execution. It evaluates transactions against human-approved Intent Contracts (budget, category, velocity, merchant and time constraints), then uses an LLM reasoning fallback when a decision needs semantic review.
 
-## The Problem
-When you give an AI agent access to a payment gateway, how do you ensure it doesn't:
-1. Hallucinate a massive purchase?
-2. Exceed its allocated budget?
-3. Suffer a prompt injection attack and buy items from prohibited categories?
+> **Core principle:** The LLM recommends. The deterministic policy engine authorizes.
 
-## The Solution
-**The LLM Recommends. The Deterministic Engine Authorizes.**
+## Architecture
 
-AgentGuard introduces **Intent Contracts**. When a human authorizes an agent, they provide a natural language prompt (e.g., *"Book a flight to Mumbai for under ₹10,000"*). AgentGuard uses an LLM to parse this into a strict database contract.
+- **Backend:** FastAPI, Python, SQLAlchemy, SQLite/async SQLAlchemy, Pydantic
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Agent reasoning:** LangGraph with optional Gemini/OpenAI integrations
+- **Payments:** Razorpay SDK integration (disabled in public demo mode)
 
-The contract's `max_amount` is a per-transaction ceiling. Velocity checks and confirmation thresholds provide additional protection against repeated spending.
+## Features
 
-When the agent attempts to call the Razorpay API, AgentGuard intercepts the transaction and runs a purely deterministic policy gate (FastAPI + Python). Only if the deterministic rules fail to conclusively ALLOW or BLOCK the transaction (e.g., semantic category drift), does AgentGuard invoke an LLM (LangGraph + Gemini/OpenAI) to reason about the transaction against the Intent Contract and output a transparent audit trail.
+- Intent Contracts parsed from natural-language instructions
+- Deterministic budget, identity, category, time and velocity checks
+- LLM-assisted semantic drift analysis when configured
+- Audit timeline and decision lineage
+- Five fixed transaction-risk demonstration scenarios
+- FastAPI health endpoint and interactive dashboard
 
-## Key Features
-* 🔒 **Deterministic-First Policy Gates**: Velocity checks, budget limits, and time-of-day checks execute instantly without ML.
-* 🤖 **Agent Intent Contracts**: Natural language budgets translated into hard JSON schemas.
-* 🔍 **Semantic Drift Detection**: LLM-powered review catching prompt-injection ("buy gaming gear" on a "grocery" budget).
-* 📊 **Enterprise B2B Dashboard**: React + Vite frontend showing real-time risk assessments, timeline audit logs, and clear decision lineage.
+## Local development
 
-## Quick Start
+Run these commands from the repository root.
+
+### Backend
+
 ```bash
-# 1. Setup Backend
-cd backend
-python -m venv venv
-venv\Scripts\activate
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS/Linux:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+```
 
-# 2. Setup Env
-# Fill in the existing .env file with your Gemini API key and Razorpay keys.
+Create a root `.env` file for optional integrations:
 
-# 3. Start Backend
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```env
+GOOGLE_API_KEY=
+OPENAI_API_KEY=
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+ADMIN_API_KEY=replace-with-a-long-random-secret
+DEBUG=true
+DEMO_MODE=false
+DATABASE_URL=sqlite:///./agentguard.db
+```
 
-# 4. Start Frontend
-cd ../frontend
-npm install
+### Frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm ci
 npm run dev
 ```
 
-## Demo Scenarios
-The included Simulator UI tests 5 real-world scenarios:
-1. ✅ **Normal Purchase**: Within budget and category (ALLOWED instantly).
-2. ❌ **Unknown Agent**: Untrusted caller ID (BLOCKED by Deterministic Policy).
-3. ❌ **Budget Exceeded**: Request > Contract (BLOCKED by Deterministic Policy).
-4. ⚠️ **Category Drift**: Trying to buy games on a grocery budget (REVIEWED by LLM + Blocked).
-5. ⚠️ **Velocity Spike**: 10 transactions in 5 minutes (REVIEWED by LLM).
+The Vite development proxy forwards `/api` to `http://127.0.0.1:8000`. The development proxy can read `ADMIN_API_KEY` from the repository-root `.env`; never expose that key through a `VITE_*` variable.
 
-## Stack
-* **Backend**: FastAPI, SQLAlchemy (SQLite/Async), LangGraph, Pydantic v2
-* **Frontend**: React, Vite, Tailwind CSS v4, Framer Motion, Lucide Icons
-* **LLM**: Google Gemini 2.0 Flash / OpenAI GPT-4o
+## Public demo deployment
+
+The repository includes a Render Blueprint at `render.yaml` and a Vercel-ready frontend.
+
+### 1. Deploy the API on Render
+
+1. Create a new Blueprint from this GitHub repository.
+2. Select branch `deploy/public-demo`.
+3. Render reads `render.yaml` from the repository root.
+4. After the service is created, open its Environment settings.
+5. Set `CORS_ORIGINS` to your exact Vercel origin, for example `https://your-project.vercel.app` (no trailing slash).
+6. Wait for the service to deploy. Verify `https://YOUR-API.onrender.com/health` returns JSON with status `ok`.
+
+The Render service starts with:
+
+```bash
+pip install -r requirements.txt
+uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+```
+
+### 2. Deploy the frontend on Vercel
+
+1. Import the same repository into Vercel.
+2. Select branch `deploy/public-demo`.
+3. Set **Root Directory** to `frontend`.
+4. Framework preset: **Vite**.
+5. Build command: `npm run build`.
+6. Output directory: `dist`.
+7. Add environment variable `VITE_API_URL` with the Render service origin, e.g. `https://YOUR-API.onrender.com` (no trailing slash).
+8. Deploy.
+
+### 3. Verify the public demo
+
+- Open the Vercel URL.
+- Enter the control plane and open Dashboard or Simulator.
+- The simulator initializes fixed demo fixtures through `POST /api/demo/seed`. This route is idempotent and does not delete existing records.
+- Run each of the five scenarios and verify the decisions and audit timeline.
+- Confirm the dashboard loads after running scenarios.
+
+## Public demo security boundaries
+
+When `DEMO_MODE=true`:
+
+- Only dashboard reads, idempotent demo initialization, and the fixed scenario-run endpoint are public.
+- Agent/contract management and other operator routes remain protected by `ADMIN_API_KEY`.
+- Destructive database reset is disabled.
+- Real Razorpay order creation is disabled in both simulation and direct assessment flows.
+- Do not add `ADMIN_API_KEY`, Razorpay secrets, or LLM API keys to Vercel variables prefixed with `VITE_`. Vite variables are embedded in browser assets.
+
+The free Render service may sleep when idle, so its first request can take longer. Its local SQLite filesystem is not a durable production database and may be reset by redeploys or instance replacement. This setup is intended as an internship/recruiter demo, not production payment processing. For durable data, configure managed PostgreSQL and update `DATABASE_URL`.
+
+## Demo scenarios
+
+1. Normal purchase within contract — expected ALLOW
+2. Unknown/unverified agent — expected BLOCK
+3. Budget exceeded — expected BLOCK
+4. Category drift — expected REVIEW
+5. Velocity spike and unusual transaction time — expected REVIEW
+
+## Repository structure
+
+```text
+backend/       FastAPI application, policy engine, agents and services
+frontend/      React + Vite dashboard and simulator
+tests/         Backend integration tests
+requirements.txt
+render.yaml
+```
+
+## Important
+
+The public demo is a controlled simulation. Do not use it to process real payments or handle production credentials. Review the deployment security boundaries before enabling any live payment integration.
