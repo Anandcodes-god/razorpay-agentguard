@@ -376,6 +376,22 @@ async def llm_reasoning_node(state: AgentGuardState) -> dict:
         if parsed is not None:
             analysis = parsed.get("analysis") or parsed.get("summary") or str(result)
             recommendation = parsed.get("recommendation", "REVIEW")
+
+            # Some model responses wrap a second JSON object inside "analysis".
+            # Unwrap that nested payload so the UI receives structured fields.
+            nested = _parse_llm_response(analysis)
+            if nested is not None:
+                analysis = nested.get("analysis") or nested.get("summary") or analysis
+                parsed = {**parsed, **nested}
+                recommendation = parsed.get("recommendation", recommendation)
+                # Preserve the structured result as JSON for the frontend parser.
+                analysis = json.dumps({
+                    "analysis": analysis,
+                    "reasoning": parsed.get("reasoning", ""),
+                    "risk_factors": parsed.get("risk_factors", []),
+                    "recommendation": recommendation,
+                    "confidence": parsed.get("confidence"),
+                })
         else:
             analysis = result if isinstance(result, str) else str(result)
             recommendation = "REVIEW"
