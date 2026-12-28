@@ -44,14 +44,26 @@ function parseLlmAnalysis(value: unknown): LlmAnalysis | null {
     }
   };
 
-  const direct = parseObject(cleaned);
-  if (direct) return direct;
+  let parsed = parseObject(cleaned);
 
   // Handle providers that wrap JSON in explanatory text.
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start >= 0 && end > start) return parseObject(cleaned.slice(start, end + 1));
-  return null;
+  if (!parsed) {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) parsed = parseObject(cleaned.slice(start, end + 1));
+  }
+  if (!parsed) return null;
+
+  // Some providers double-encode the structured response inside "analysis".
+  if (typeof parsed.analysis === "string") {
+    const nestedText = parsed.analysis.trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+    const nested = parseObject(nestedText);
+    if (nested) return { ...parsed, ...nested };
+  }
+  return parsed;
 }
 
 export default function Simulator() {
