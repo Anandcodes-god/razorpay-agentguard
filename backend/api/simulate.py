@@ -86,7 +86,7 @@ async def run_scenario(scenario_id: int, db: AsyncSession = Depends(get_db)):
     
     # If ALLOW, hit the real Razorpay API
     razorpay_order_id = None
-    if decision == "ALLOW":
+    if decision == "ALLOW" and not get_settings().demo_mode:
         try:
             rzp = get_razorpay_service()
             order_res = rzp.create_order(
@@ -184,7 +184,7 @@ async def run_scenario(scenario_id: int, db: AsyncSession = Depends(get_db)):
         "policy_reasons": reasons,
         "llm_analysis": result.get("llm_analysis"),
         "llm_recommendation": result.get("llm_recommendation"),
-        "razorpay_key_id": get_settings().razorpay_key_id,
+        "razorpay_key_id": "" if get_settings().demo_mode else get_settings().razorpay_key_id,
         "razorpay_order_id": razorpay_order_id,
         "timeline": timeline,
     }
