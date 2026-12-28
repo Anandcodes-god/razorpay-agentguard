@@ -41,7 +41,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         if (
             path.startswith("/api/")
             and path not in PUBLIC_PATHS
-            and path != "/api/assess"
+            and (path != "/api/assess" or settings.demo_mode)
             and not public_demo_run
             and request.method != "OPTIONS"
         ):
