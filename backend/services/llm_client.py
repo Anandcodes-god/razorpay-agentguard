@@ -48,13 +48,30 @@ class LLMClient:
                 ("user", "Analyze the following context for risks:\n{context}")
             ])
             
-            chain = prompt | self.llm | StrOutputParser()
-            
+            # Request machine-readable JSON from the provider. This prevents
+            # Markdown fences and prose wrappers from leaking into the UI.
+            if self.provider == "gemini":
+                structured_llm = self.llm.bind(response_mime_type="application/json")
+            else:
+                structured_llm = self.llm.bind(response_format={"type": "json_object"})
+
+            chain = prompt | structured_llm | StrOutputParser()
             result = await chain.ainvoke({
                 "context": json.dumps(context, indent=2)
             })
-            
-            return result
+
+            # Validate the response before it leaves the service. Never return
+            # truncated or malformed JSON as user-facing analysis.
+            candidate = result.strip() if isinstance(result, str) else ""
+            if candidate.startswith("```"):
+                candidate = candidate.split("\n", 1)[-1]
+                if candidate.rstrip().endswith("```"):
+                    candidate = candidate.rstrip()[:-3].strip()
+            parsed = json.loads(candidate)
+            if not isinstance(parsed, dict) or not parsed.get("analysis"):
+                raise ValueError("LLM returned an incomplete risk-analysis JSON object")
+
+            return json.dumps(parsed)
         except Exception as e:
             logger.error(f"LLM risk analysis failed: {e}")
             return "LLM analysis unavailable. Relying on policy engine only."
