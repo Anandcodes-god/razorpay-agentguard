@@ -90,13 +90,13 @@ async def verify_agent_node(state: AgentGuardState) -> dict:
 
     step += 1
 
-    # Check principal binding
+    # Check principal binding. Advance the step only when an event is recorded.
     if not profile.get("principal_id"):
         timeline.append(_audit_entry(
             step, "check", "No human principal bound",
             "This agent has no verified human principal.", "critical"
         ))
-    step += 1
+        step += 1
 
     # Check expiry
     if profile.get("is_expired"):
@@ -304,12 +304,32 @@ async def llm_reasoning_node(state: AgentGuardState) -> dict:
     timeline = list(state.get("audit_timeline", []))
     step = len(timeline) + 1
 
-    # Build context from gathered evidence
+    # Internal monetary values are stored in paise. Preserve those raw values
+    # for traceability, and add explicitly named INR fields for the LLM.
+    transaction_context = dict(state.get("transaction") or {})
+    if transaction_context.get("amount") is not None:
+        transaction_context["amount_inr"] = round(float(transaction_context["amount"]) / 100, 2)
+
+    contract = state.get("intent_contract")
+    contract_context = dict(contract) if contract else None
+    if contract_context is not None:
+        for field in ("max_amount", "requires_confirmation_above"):
+            value = contract_context.get(field)
+            if value is not None:
+                contract_context[f"{field}_inr"] = round(float(value) / 100, 2)
+
+    # Build context from gathered evidence. *_inr fields are the display values;
+    # original amount fields remain in paise.
     context = {
+        "monetary_units": {
+            "raw_amount_unit": "paise",
+            "display_amount_unit": "INR rupees",
+            "conversion": "INR = paise / 100",
+        },
         "agent_profile": state.get("agent_profile", {}),
-        "intent_contract": state.get("intent_contract"),
+        "intent_contract": contract_context,
         "intent_deviation": state.get("intent_deviation"),
-        "transaction": state.get("transaction", {}),
+        "transaction": transaction_context,
         "transaction_history": state.get("transaction_history"),
         "merchant_check": state.get("merchant_check"),
         "agent_trust_score": state.get("agent_trust_score", 0),
