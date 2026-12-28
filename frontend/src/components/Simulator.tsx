@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, MessageSquare, Play, RotateCcw, ScanSearch, ShieldX } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import Timeline from "./Timeline";
@@ -12,10 +12,6 @@ const SCENARIOS = [
 ];
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
-const API_HEADERS = import.meta.env.VITE_ADMIN_API_KEY
-  ? { "X-API-Key": import.meta.env.VITE_ADMIN_API_KEY }
-  : undefined;
-const USE_DEV_PROXY = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
 
 type Phase = "idle" | "processing" | "result";
 const PIPELINE_STAGES = ["REQUEST", "IDENTITY", "CONTRACT", "POLICY", "DECISION", "AUDIT"];
@@ -48,21 +44,26 @@ export default function Simulator() {
   const [seedMsg, setSeedMsg] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
 
+  useEffect(() => {
+    fetch(`${API_BASE}/api/demo/seed`, { method: "POST" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Demo initialization failed (${response.status})`);
+      })
+      .catch((initializationError) => {
+        console.error(initializationError);
+        setError("Demo data could not be initialized. Please try again later.");
+      });
+  }, []);
+
   const runScenario = async (scenario: any) => {
     setActiveScenario(scenario);
     setPhase("processing");
     setResult(null);
     setError(null);
     setPaymentStatus(null);
-    if (!API_HEADERS && !USE_DEV_PROXY) {
-      setError("Simulator access is not configured. Set VITE_ADMIN_API_KEY in frontend/.env and restart Vite.");
-      setPhase("idle");
-      return;
-    }
     try {
       const response = await fetch(`${API_BASE}/api/simulate/run?scenario_id=${scenario.id}`, {
         method: "POST",
-        headers: API_HEADERS,
       });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       setResult(await response.json());
@@ -76,18 +77,14 @@ export default function Simulator() {
 
   const seedDB = async () => {
     setError(null);
-    if (!API_HEADERS && !USE_DEV_PROXY) {
-      setError("Database reset is not configured. Set VITE_ADMIN_API_KEY in frontend/.env and restart Vite.");
-      return;
-    }
     try {
-      const response = await fetch(`${API_BASE}/api/seed`, { method: "POST", headers: API_HEADERS });
+      const response = await fetch(`${API_BASE}/api/demo/seed`, { method: "POST" });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       setSeedMsg("State Reset");
       setTimeout(() => setSeedMsg(""), 2000);
     } catch (requestError) {
       console.error(requestError);
-      setError("Database reset is unavailable. Check that DEBUG=true in the backend .env file.");
+      setError("Demo initialization is unavailable. Please check the backend deployment.");
     }
   };
 
@@ -156,7 +153,7 @@ export default function Simulator() {
             <div className="simulator-heading">
               <div><span className="eyebrow">DEMO / FIVE DOCUMENTED SCENARIOS</span><h2>Inject scenario intent</h2><p>Select a transaction payload to pipe into the AgentGuard Risk Engine.</p></div>
               <button onClick={seedDB} className="reset-button">
-                <RotateCcw size={12} className="inline mr-2" />RESET DATABASE STATE
+                <RotateCcw size={12} className="inline mr-2" />INITIALIZE DEMO DATA
               </button>
               {seedMsg && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="ml-4 text-[#39ff14] font-mono text-xs">{seedMsg}</motion.span>}
               {error && <div className="mt-4 text-[#ff003c] font-mono text-sm">{error}</div>}
