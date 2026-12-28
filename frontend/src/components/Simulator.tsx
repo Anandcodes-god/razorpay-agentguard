@@ -25,15 +25,33 @@ type LlmAnalysis = {
 };
 
 function parseLlmAnalysis(value: unknown): LlmAnalysis | null {
+  if (value && typeof value === "object") return value as LlmAnalysis;
   if (typeof value !== "string") return null;
 
-  const cleaned = value.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  try {
-    const parsed = JSON.parse(cleaned);
-    return parsed && typeof parsed === "object" ? parsed as LlmAnalysis : null;
-  } catch {
-    return null;
-  }
+  let cleaned = value.trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+
+  const parseObject = (candidate: string): LlmAnalysis | null => {
+    try {
+      const parsed = JSON.parse(candidate);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as LlmAnalysis
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = parseObject(cleaned);
+  if (direct) return direct;
+
+  // Handle providers that wrap JSON in explanatory text.
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start >= 0 && end > start) return parseObject(cleaned.slice(start, end + 1));
+  return null;
 }
 
 export default function Simulator() {
