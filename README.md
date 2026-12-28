@@ -93,7 +93,7 @@ FastAPI application
                    +---- SQLite by default
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the workflow and design decisions.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the workflow and design decisions. See the [API reference](docs/API.md) for endpoints and authentication details.
 
 ### Technology stack
 
@@ -273,3 +273,7 @@ The public demo is deployed at the links above. The five simulator scenarios hav
 ## License
 
 No license has been specified yet. Unless a license is added to this repository, reuse and redistribution are not automatically granted.
+
+## Contributing and quality checks
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow, coding principles, and pull-request checklist. The [GitHub Actions CI workflow](.github/workflows/ci.yml) runs deterministic backend policy tests and a frontend production build on pushes and pull requests targeting `main`.
