@@ -25,6 +25,35 @@ def _format_rupees(paise: int) -> str:
     return f"\u20b9{paise / 100:,.2f}"
 
 
+def _parse_llm_response(raw_result):
+    """Parse JSON returned by an LLM, including Markdown-fenced JSON."""
+    if isinstance(raw_result, dict):
+        return raw_result
+    if not isinstance(raw_result, str):
+        return None
+
+    candidate = raw_result.strip()
+    if candidate.startswith("```"):
+        candidate = candidate.split("\n", 1)[-1]
+        if candidate.rstrip().endswith("```"):
+            candidate = candidate.rstrip()[:-3].strip()
+
+    try:
+        parsed = json.loads(candidate)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        # Some providers prepend or append prose around a JSON object.
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                parsed = json.loads(candidate[start:end + 1])
+                return parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
 def _audit_entry(step: int, event_type: str, title: str, detail: str,
                  severity: str = "info") -> dict:
     """Create an audit timeline entry matching the AuditLog model schema."""
@@ -342,17 +371,13 @@ async def llm_reasoning_node(state: AgentGuardState) -> dict:
         llm = get_llm_client()
         result = await llm.analyze_risk(context, RISK_ANALYSIS_PROMPT)
 
-        # Try to parse JSON response
-        if isinstance(result, str):
-            try:
-                parsed = json.loads(result)
-                analysis = parsed.get("analysis", result)
-                recommendation = parsed.get("recommendation", "REVIEW")
-            except json.JSONDecodeError:
-                analysis = result
-                recommendation = "REVIEW"
+        # Parse plain JSON, Markdown-fenced JSON, or JSON surrounded by prose.
+        parsed = _parse_llm_response(result)
+        if parsed is not None:
+            analysis = parsed.get("analysis") or parsed.get("summary") or str(result)
+            recommendation = parsed.get("recommendation", "REVIEW")
         else:
-            analysis = str(result)
+            analysis = result if isinstance(result, str) else str(result)
             recommendation = "REVIEW"
 
         timeline.append(_audit_entry(
