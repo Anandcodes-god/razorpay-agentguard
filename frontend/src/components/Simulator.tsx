@@ -42,7 +42,6 @@ export default function Simulator() {
   const [activeScenario, setActiveScenario] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [seedMsg, setSeedMsg] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/demo/seed`, { method: "POST" })
@@ -60,7 +59,6 @@ export default function Simulator() {
     setPhase("processing");
     setResult(null);
     setError(null);
-    setPaymentStatus(null);
     try {
       const response = await fetch(`${API_BASE}/api/simulate/run?scenario_id=${scenario.id}`, {
         method: "POST",
@@ -80,7 +78,7 @@ export default function Simulator() {
     try {
       const response = await fetch(`${API_BASE}/api/demo/seed`, { method: "POST" });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      setSeedMsg("State Reset");
+      setSeedMsg("Demo data ready");
       setTimeout(() => setSeedMsg(""), 2000);
     } catch (requestError) {
       console.error(requestError);
@@ -90,47 +88,7 @@ export default function Simulator() {
 
   const decision = result?.actual_decision;
 
-  const payForTransaction = async () => {
-    if (!result?.razorpay_order_id || !result.razorpay_key_id) {
-      setError("Razorpay checkout is not configured for this order.");
-      return;
-    }
 
-    setError(null);
-    setPaymentStatus("Opening checkout...");
-    try {
-      await loadRazorpayCheckout();
-      const Razorpay = (window as any).Razorpay;
-      const checkout = new Razorpay({
-        key: result.razorpay_key_id,
-        amount: result.amount,
-        currency: "INR",
-        name: "AgentGuard",
-        description: result.scenario.description,
-        order_id: result.razorpay_order_id,
-        handler: async (response: any) => {
-          const verification = await fetch(`${API_BASE}/api/simulate/payment/verify`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...(API_HEADERS || {}) },
-            body: JSON.stringify({
-              transaction_id: result.transaction_id,
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            }),
-          });
-          if (!verification.ok) throw new Error((await verification.json()).detail || "Payment verification failed");
-          setPaymentStatus("Payment verified and transaction recorded");
-        },
-        modal: { ondismiss: () => setPaymentStatus(null) },
-      });
-      checkout.open();
-    } catch (paymentError) {
-      console.error(paymentError);
-      setPaymentStatus(null);
-      setError(paymentError instanceof Error ? paymentError.message : "Unable to open Razorpay checkout.");
-    }
-  };
 
   return (
     <div className="min-h-full w-full flex flex-col items-center relative py-12">
@@ -187,12 +145,6 @@ export default function Simulator() {
                   <div className="result-heading">
                     <span className="eyebrow">SCENARIO {String(result.scenario.id).padStart(2, "0")} / DECISION</span><h2>{decision}</h2>
                     <p>Expected: {result.scenario.expected_decision} <span /> Match: {result.match ? "YES" : "NO"}</p>
-                    {decision === "ALLOW" && result.razorpay_order_id && (
-                      <button type="button" onClick={payForTransaction} className="pay-button">
-                        <CheckCircle size={14} /> PAY NOW
-                      </button>
-                    )}
-                    {paymentStatus && <p className="payment-status">{paymentStatus}</p>}
                   </div>
                 </div>
               <LlmAnalysisPanel analysis={result.llm_analysis} recommendation={result.llm_recommendation} />
@@ -206,17 +158,6 @@ export default function Simulator() {
       </AnimatePresence>
     </div>
   );
-}
-
-function loadRazorpayCheckout(): Promise<void> {
-  if ((window as any).Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Razorpay Checkout could not be loaded."));
-    document.body.appendChild(script);
-  });
 }
 
 function LlmAnalysisPanel({ analysis, recommendation }: { analysis?: string; recommendation?: string }) {
