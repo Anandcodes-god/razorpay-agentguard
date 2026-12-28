@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, MessageSquare, Play, RotateCcw, ScanSearch, ShieldX } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import Timeline from "./Timeline";
@@ -12,10 +12,6 @@ const SCENARIOS = [
 ];
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
-const API_HEADERS = import.meta.env.VITE_ADMIN_API_KEY
-  ? { "X-API-Key": import.meta.env.VITE_ADMIN_API_KEY }
-  : undefined;
-const USE_DEV_PROXY = import.meta.env.DEV && !import.meta.env.VITE_API_URL;
 
 type Phase = "idle" | "processing" | "result";
 const PIPELINE_STAGES = ["REQUEST", "IDENTITY", "CONTRACT", "POLICY", "DECISION", "AUDIT"];
@@ -46,23 +42,26 @@ export default function Simulator() {
   const [activeScenario, setActiveScenario] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [seedMsg, setSeedMsg] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/demo/seed`, { method: "POST" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Demo initialization failed (${response.status})`);
+      })
+      .catch((initializationError) => {
+        console.error(initializationError);
+        setError("Demo data could not be initialized. Please try again later.");
+      });
+  }, []);
 
   const runScenario = async (scenario: any) => {
     setActiveScenario(scenario);
     setPhase("processing");
     setResult(null);
     setError(null);
-    setPaymentStatus(null);
-    if (!API_HEADERS && !USE_DEV_PROXY) {
-      setError("Simulator access is not configured. Set VITE_ADMIN_API_KEY in frontend/.env and restart Vite.");
-      setPhase("idle");
-      return;
-    }
     try {
       const response = await fetch(`${API_BASE}/api/simulate/run?scenario_id=${scenario.id}`, {
         method: "POST",
-        headers: API_HEADERS,
       });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       setResult(await response.json());
@@ -76,64 +75,20 @@ export default function Simulator() {
 
   const seedDB = async () => {
     setError(null);
-    if (!API_HEADERS && !USE_DEV_PROXY) {
-      setError("Database reset is not configured. Set VITE_ADMIN_API_KEY in frontend/.env and restart Vite.");
-      return;
-    }
     try {
-      const response = await fetch(`${API_BASE}/api/seed`, { method: "POST", headers: API_HEADERS });
+      const response = await fetch(`${API_BASE}/api/demo/seed`, { method: "POST" });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      setSeedMsg("State Reset");
+      setSeedMsg("Demo data ready");
       setTimeout(() => setSeedMsg(""), 2000);
     } catch (requestError) {
       console.error(requestError);
-      setError("Database reset is unavailable. Check that DEBUG=true in the backend .env file.");
+      setError("Demo initialization is unavailable. Please check the backend deployment.");
     }
   };
 
   const decision = result?.actual_decision;
 
-  const payForTransaction = async () => {
-    if (!result?.razorpay_order_id || !result.razorpay_key_id) {
-      setError("Razorpay checkout is not configured for this order.");
-      return;
-    }
 
-    setError(null);
-    setPaymentStatus("Opening checkout...");
-    try {
-      await loadRazorpayCheckout();
-      const Razorpay = (window as any).Razorpay;
-      const checkout = new Razorpay({
-        key: result.razorpay_key_id,
-        amount: result.amount,
-        currency: "INR",
-        name: "AgentGuard",
-        description: result.scenario.description,
-        order_id: result.razorpay_order_id,
-        handler: async (response: any) => {
-          const verification = await fetch(`${API_BASE}/api/simulate/payment/verify`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...(API_HEADERS || {}) },
-            body: JSON.stringify({
-              transaction_id: result.transaction_id,
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            }),
-          });
-          if (!verification.ok) throw new Error((await verification.json()).detail || "Payment verification failed");
-          setPaymentStatus("Payment verified and transaction recorded");
-        },
-        modal: { ondismiss: () => setPaymentStatus(null) },
-      });
-      checkout.open();
-    } catch (paymentError) {
-      console.error(paymentError);
-      setPaymentStatus(null);
-      setError(paymentError instanceof Error ? paymentError.message : "Unable to open Razorpay checkout.");
-    }
-  };
 
   return (
     <div className="min-h-full w-full flex flex-col items-center relative py-12">
@@ -156,7 +111,7 @@ export default function Simulator() {
             <div className="simulator-heading">
               <div><span className="eyebrow">DEMO / FIVE DOCUMENTED SCENARIOS</span><h2>Inject scenario intent</h2><p>Select a transaction payload to pipe into the AgentGuard Risk Engine.</p></div>
               <button onClick={seedDB} className="reset-button">
-                <RotateCcw size={12} className="inline mr-2" />RESET DATABASE STATE
+                <RotateCcw size={12} className="inline mr-2" />INITIALIZE DEMO DATA
               </button>
               {seedMsg && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="ml-4 text-[#39ff14] font-mono text-xs">{seedMsg}</motion.span>}
               {error && <div className="mt-4 text-[#ff003c] font-mono text-sm">{error}</div>}
@@ -190,12 +145,6 @@ export default function Simulator() {
                   <div className="result-heading">
                     <span className="eyebrow">SCENARIO {String(result.scenario.id).padStart(2, "0")} / DECISION</span><h2>{decision}</h2>
                     <p>Expected: {result.scenario.expected_decision} <span /> Match: {result.match ? "YES" : "NO"}</p>
-                    {decision === "ALLOW" && result.razorpay_order_id && (
-                      <button type="button" onClick={payForTransaction} className="pay-button">
-                        <CheckCircle size={14} /> PAY NOW
-                      </button>
-                    )}
-                    {paymentStatus && <p className="payment-status">{paymentStatus}</p>}
                   </div>
                 </div>
               <LlmAnalysisPanel analysis={result.llm_analysis} recommendation={result.llm_recommendation} />
@@ -209,17 +158,6 @@ export default function Simulator() {
       </AnimatePresence>
     </div>
   );
-}
-
-function loadRazorpayCheckout(): Promise<void> {
-  if ((window as any).Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Razorpay Checkout could not be loaded."));
-    document.body.appendChild(script);
-  });
 }
 
 function LlmAnalysisPanel({ analysis, recommendation }: { analysis?: string; recommendation?: string }) {
