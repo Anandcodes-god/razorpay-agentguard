@@ -51,7 +51,11 @@ class LLMClient:
             # Request machine-readable JSON from the provider. This prevents
             # Markdown fences and prose wrappers from leaking into the UI.
             if self.provider == "gemini":
-                structured_llm = self.llm.bind(response_mime_type="application/json")
+                # Keep Gemini invocation compatible with the installed
+                # langchain-google-genai version. JSON is requested in the
+                # system prompt and validated below; response_mime_type is
+                # not a supported per-call bind kwarg in this deployment.
+                structured_llm = self.llm
             else:
                 structured_llm = self.llm.bind(response_format={"type": "json_object"})
 
